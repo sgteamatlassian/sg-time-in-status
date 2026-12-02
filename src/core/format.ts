@@ -1,0 +1,34 @@
+import { Millis } from './types';
+
+const MINUTE = 60_000;
+
+/**
+ * "2d 3h 15m". `hoursPerDay` defines a day: 24 for calendar time,
+ * the working-day length (e.g. 8) when a working calendar is used.
+ */
+export function formatDuration(ms: Millis | null | undefined, hoursPerDay = 24): string {
+  if (ms === null || ms === undefined || Number.isNaN(ms)) return '–';
+  if (ms <= 0) return '0m';
+  const totalMinutes = Math.round(ms / MINUTE);
+  if (totalMinutes === 0) return '<1m';
+  const minutesPerDay = Math.round(hoursPerDay * 60);
+  const days = minutesPerDay > 0 ? Math.floor(totalMinutes / minutesPerDay) : 0;
+  const rest = totalMinutes - days * minutesPerDay;
+  const hours = Math.floor(rest / 60);
+  const minutes = rest % 60;
+  const parts: string[] = [];
+  if (days) parts.push(`${days}d`);
+  if (hours) parts.push(`${hours}h`);
+  if (minutes) parts.push(`${minutes}m`);
+  return parts.join(' ');
+}
+
+/** Decimal hours with two decimals, for CSV export. */
+export function toHours(ms: Millis | null | undefined): string {
+  if (ms === null || ms === undefined) return '';
+  return (ms / 3_600_000).toFixed(2);
+}
+
+export function formatDateTime(ms: Millis): string {
+  return new Date(ms).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+}

@@ -1,0 +1,5 @@
+node_modules/
+coverage/
+.forge/
+.DS_Store
+.env
