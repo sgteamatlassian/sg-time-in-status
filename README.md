@@ -7,14 +7,43 @@ Reports how long work items spend in each status, with each assignee and in stat
 | Where | Module | What it shows |
 |---|---|---|
 | Issue view | `jira:issuePanel` | Time per status, per assignee and per status group, lead/cycle time, status timeline; calendar picker |
-| Apps menu → *Time in status report* | `jira:globalPage` | JQL report: issues × statuses / assignees / groups, or lead & cycle time; average and median; CSV export |
-| Jira settings → Apps → *Time in status settings* | `jira:adminPage` | Working calendars, default calendar, status groups, cycle-start and done statuses |
+| Apps menu → *Time in status report* | `jira:globalPage` (Custom UI) | JQL report with chosen field columns: issues × statuses / assignees / groups, or lead & cycle time; average and median; CSV and Excel export; saved and shared presets |
+| Jira settings → Apps → *Time in status settings* | `jira:adminPage` | Working calendars (incl. own hours per weekday), default calendar, status groups, cycle-start and done statuses |
+
+## Report page
+
+The report page is a Custom UI app (React, built with esbuild from `static/report/src` into `static/report/build`). The issue panel and admin page are UI Kit.
+
+- **JQL:** any query the user can run. Issues load 50 at a time with a progress bar; up to 5,000 issues.
+- **Fields:** any system or custom field as a column (max. 30), with the issue's *current* value. Multi-value fields go in one cell, separated by `; `. Fields that share a name show their id, e.g. "Product (customfield_10674)".
+- **Assets fields:** shown by object name, never the id. Names are looked up as the current user and, for objects the user can't see, with the app's rights; they are cached for 10 minutes. If a name can't be read, the cell says "(asset name not available)".
+- **Statuses:** *All*, *Include* (only the chosen statuses, in the chosen order) or *Exclude*. With All/Exclude, columns are ordered To Do → In Progress → Done, then by name. Column headers use the status's current name (the changelog keeps old names after a rename).
+- **Count time as:** calendar time (24/7), one of the calendars from the settings, or own hours: *Hours…* opens a popup with working days, start and end time per weekday, and holidays. Own hours apply only to this report.
+- **Time zone:** overrides the calendar's zone, both for working hours and for date fields.
+- **Durations:** HH:MM:SS (hours can exceed 24); repeat visits to a status are summed. Optional *Total* column (sum of the shown status columns). Click a header to sort.
+- **Export:**
+  - *CSV:* UTF-8 with BOM (opens correctly in Excel). Columns: Key, Link (ticket URL), fields, durations. Cells starting with `=`, `+`, `-`, `@`, tab or carriage return get a leading apostrophe, so spreadsheets never run them as formulas.
+  - *Excel (.xlsx):* the key links to the ticket, durations are real time values (`[h]:mm:ss`, so they can be summed), frozen header row and filters, plus a *Report info* sheet with the JQL, report type, statuses, calendar and time zone.
+
+### Presets
+
+A preset saves everything set on the report page: JQL, fields, report type, status selection, calendar or own hours, time zone and the Total column.
+
+- **Preset** dropdown: *My presets* and *Shared with me* (with the owner's name, and "view only" where it applies). Choosing one loads its settings; fields, statuses or calendars that no longer exist are dropped.
+- **Save:** stores the current settings in the selected preset (only when you may edit it and something changed; "Unsaved changes" is shown).
+- **Save as…:** a new preset, private at first.
+- **Share ▾:** rename, set who can view and who can edit, or delete.
+  - *Who can view* and *Who can edit* are each **Only me**, **Everyone** or **Specific people** (search by name or email).
+  - People who can edit can also view. Editors can change the settings and the name.
+  - Only the owner changes sharing or deletes the preset. Viewers can run it and use *Save as* to keep their own copy.
+- If someone else saved the preset since you loaded it, Save is refused instead of overwriting their change.
+- Presets are stored in Forge KVS as `preset:<uuid>`. All permission checks run in the resolver, and only the report page module can call the preset functions. Limits: 100 presets per owner, 100 people per access list.
 
 ## How it calculates
 
 - **Source:** Jira's changelog (`POST /rest/api/3/changelog/bulkfetch`, status and assignee fields), read as the current user, so permissions are respected.
 - **Timeline:** each status change splits the issue's life into segments; the status before the first change is that change's "from" value. Zero-length bounces are dropped.
-- **Working time:** each segment is clipped to the calendar's working windows, computed in the calendar's time zone (DST-aware). With a calendar, "1d" means one working day (e.g. 8h).
+- **Working time:** each segment is clipped to the calendar's working windows, computed in the calendar's time zone (DST-aware). A calendar has default working hours and can override them per weekday (e.g. Friday 08:00–13:00). With a calendar, "1d" means one working day (the average over its working days).
 - **Lead time:** created → when the issue entered its final run of *done* statuses (or now, if open).
 - **Cycle time:** first entry into a *cycle-start* status → same end point. Empty if the issue never started.
 - **Defaults:** cycle-start = statuses in Jira's "In Progress" category, done = "Done" category. Both can be overridden in settings.
@@ -37,33 +66,43 @@ Settings (admin page): [Jira settings → Apps → Time in status settings](http
 ```sh
 npm install
 npm test && npm run typecheck
-forge deploy -e development
+npm run deploy        # builds the report page (build:ui), then forge deploy -e development
 ```
 
-If the scopes change, also run `forge install --upgrade --site scientificgames-ils-sandbox.atlassian.net --product jira -e development`.
+Always deploy with `npm run deploy` (or run `npm run build:ui` first): `forge deploy` alone uploads whatever is in `static/report/build`, which is not in git.
+
+If the scopes change, the deploy needs `--approve MAJOR_VERSION_RULE` and the installation must be upgraded: `forge install --upgrade --site scientificgames-ils-sandbox.atlassian.net --product jira -e development`.
+
+**Scopes:** `read:jira-work` (issues, changelogs, fields, statuses), `read:jira-user` (user names and the share menu's people search), `storage:app` (settings and presets), `read:cmdb-object:jira` and `read:servicedesk-request` (Assets workspace and object names).
 
 Logs: `forge logs -e development`. Live dev loop: `forge tunnel`.
 
 ## Scripts
 
-- `npm test`: unit tests for the calculation code
-- `npm run typecheck`: TypeScript check of backend and UI
-- `npm run lint`: `forge lint` (needs a registered app id)
+- `npm test`: unit tests (calculation, fields, report table, CSV/Excel export, presets)
+- `npm run typecheck`: TypeScript check of backend and both UIs
+- `npm run build:ui`: builds the report page into `static/report/build`
+- `npm run deploy`: `build:ui`, then deploy to development
+- `npm run lint`: `forge lint`
 
 ## Limits and notes
 
 - The report loads issues 50 at a time (one resolver call per page, well under Forge's 25 s limit) and stops at 5,000 issues.
-- CSV export appears as copyable text: UI Kit can't trigger file downloads.
 - The issue panel's timeline shows elapsed calendar time per segment; the tables use the selected calendar.
 - Overnight shifts (working day ending after midnight) aren't supported.
 - Settings are stored in Forge KVS (`settings:v1`). Only the admin page module can save them.
+- There is no direct link to a preset yet; it is chosen from the dropdown.
 
 ## Layout
 
 ```
 manifest.yml
-src/core/       calculation logic (timeline, calendar, metrics, settings, report table, formatting)
-src/backend/    resolver functions and Jira REST calls
-src/frontend/   UI Kit screens: issue-panel.tsx, report.tsx, admin.tsx, shared.tsx
+scripts/        build-ui.mjs (esbuild for the report page)
+src/core/       pure logic: timeline, calendar, metrics, settings, report table, formatting,
+                fields (field values as text, Assets), presets (model, permissions, validation)
+src/backend/    resolvers (index.ts), Jira REST calls (jira.ts), preset storage and user search (presets.ts)
+src/frontend/   UI Kit screens: issue-panel.tsx, admin.tsx, shared.tsx
+static/report/  Custom UI report page: public/ (index.html, styles.css), src/ (index.tsx, HoursPopup,
+                MultiPicker, Presets, xlsx, api); build/ is generated and gitignored
 test/           Jest tests
 ```
