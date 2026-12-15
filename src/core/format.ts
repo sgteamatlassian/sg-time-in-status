@@ -23,7 +23,21 @@ export function formatDuration(ms: Millis | null | undefined, hoursPerDay = 24):
   return parts.join(' ');
 }
 
-/** Decimal hours with two decimals, for CSV export. */
+/**
+ * "HH:MM:SS" with hours allowed past 24 (e.g. "125:03:12"), rounded to the second.
+ * Empty string for null (the issue never had that value).
+ */
+export function formatHMS(ms: Millis | null | undefined): string {
+  if (ms === null || ms === undefined || Number.isNaN(ms)) return '';
+  const total = Math.max(0, Math.round(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(h)}:${pad(m)}:${pad(s)}`;
+}
+
+/** Decimal hours with two decimals. */
 export function toHours(ms: Millis | null | undefined): string {
   if (ms === null || ms === undefined) return '';
   return (ms / 3_600_000).toFixed(2);

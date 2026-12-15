@@ -60,10 +60,10 @@ describe('report table', () => {
     const evil = { ...b, key: 'A-3', summary: '=HYPERLINK("x")' };
     const csv = tableToCsv(buildReportTable([a, b, evil], 'leadCycle'));
     const lines = csv.split('\n');
-    expect(lines[0]).toBe('Key,Summary,Current status,Lead time (h),Cycle time (h)');
-    expect(lines[1]).toBe('A-1,Test issue,Done,30.00,20.00');
-    expect(lines[2]).toBe('A-2,"Has, ""quotes""",Done,40.00,');
-    expect(lines[3]).toBe(`A-3,"'=HYPERLINK(""x"")",Done,40.00,`);
+    expect(lines[0]).toBe('Key,Summary,Current status,Lead time,Cycle time');
+    expect(lines[1]).toBe('A-1,Test issue,Done,30:00:00,20:00:00');
+    expect(lines[2]).toBe('A-2,"Has, ""quotes""",Done,40:00:00,');
+    expect(lines[3]).toBe(`A-3,"'=HYPERLINK(""x"")",Done,40:00:00,`);
   });
 
   it('computes medians', () => {

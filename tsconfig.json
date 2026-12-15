@@ -13,5 +13,5 @@
     "noUnusedParameters": true,
     "types": ["jest", "node"]
   },
-  "include": ["src", "test"]
+  "include": ["src", "test", "static/report/src"]
 }

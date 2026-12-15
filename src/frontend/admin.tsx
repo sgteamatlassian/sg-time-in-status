@@ -37,9 +37,21 @@ const toDraft = (c: WorkCalendar): DraftCalendar => {
 };
 
 const fromDraft = (c: DraftCalendar): WorkCalendar => {
-  const { holidaysText, ...rest } = c;
-  return { ...rest, holidays: holidaysText.split(/[\s,;]+/).filter(Boolean) };
+  const { holidaysText, dayHours, ...rest } = c;
+  // Keep own hours only for working days where both times are filled in.
+  const own = Object.fromEntries(
+    Object.entries(dayHours ?? {}).filter(
+      ([day, h]) => h && h.start.trim() && h.end.trim() && rest.workingDays.includes(Number(day)),
+    ),
+  );
+  return {
+    ...rest,
+    ...(Object.keys(own).length ? { dayHours: own as WorkCalendar['dayHours'] } : {}),
+    holidays: holidaysText.split(/[\s,;]+/).filter(Boolean),
+  };
 };
+
+const DAY_LABEL: Record<string, string> = { '0': 'Sun', '1': 'Mon', '2': 'Tue', '3': 'Wed', '4': 'Thu', '5': 'Fri', '6': 'Sat' };
 
 const boxStyle = {
   padding: 'space.200',
@@ -178,6 +190,29 @@ const App = () => {
                 value={c.workingDays.map(String)}
                 onChange={(values: string[]) => updateCalendar(c.id, { workingDays: values.map(Number) })}
               />
+              <Label labelFor={`own-${c.id}`}>Own hours per day (optional; empty = the default hours above)</Label>
+              <Inline space="space.150" shouldWrap>
+                {WEEKDAYS.filter((d) => c.workingDays.includes(Number(d.value))).map((d) => {
+                  const own = c.dayHours?.[d.value];
+                  const setOwn = (patch: { start?: string; end?: string }) =>
+                    updateCalendar(c.id, {
+                      dayHours: { ...c.dayHours, [d.value]: { start: own?.start ?? '', end: own?.end ?? '', ...patch } },
+                    });
+                  return (
+                    <Stack key={d.value} space="space.050">
+                      <Text>{DAY_LABEL[d.value]}</Text>
+                      <Textfield
+                        id={d.value === WEEKDAYS[0].value ? `own-${c.id}` : `own-${c.id}-${d.value}`}
+                        width={80}
+                        placeholder={c.dayStart}
+                        value={own?.start ?? ''}
+                        onChange={(e) => setOwn({ start: e.target.value })}
+                      />
+                      <Textfield width={80} placeholder={c.dayEnd} value={own?.end ?? ''} onChange={(e) => setOwn({ end: e.target.value })} />
+                    </Stack>
+                  );
+                })}
+              </Inline>
               <Label labelFor={`hol-${c.id}`}>Holidays (one YYYY-MM-DD date per line)</Label>
               <TextArea
                 id={`hol-${c.id}`}
