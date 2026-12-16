@@ -8,6 +8,8 @@ import { describeHours } from '../../../src/core/settings';
 import { buildReportTable, ReportView, StatusSelection, tableToCsv } from '../../../src/core/table';
 import { IssueMetrics, StatusInfo, WorkCalendar } from '../../../src/core/types';
 import { CalendarSummary, USER_CALENDAR_PREFIX } from '../../../src/core/user-calendars';
+import { withPriorities } from '../../../src/core/jql-filter';
+import { ALL_TIME, TimeWindow, validateTimeWindow, WINDOW_OPTIONS, WindowKind } from '../../../src/core/time-window';
 import { call, download } from './api';
 import { CustomHours, HoursPopup, STANDARD_HOURS } from './HoursPopup';
 import { JqlInput, lastJqlStore } from './JqlInput';
@@ -40,6 +42,7 @@ interface PageResponse {
   nextPageToken: string | null;
   calendarName: string;
   timeZone: string;
+  window: { label: string; fromDate: string; toDate: string } | null;
 }
 
 /** What a run was made with: the field columns and labels must match the rows they came with. */
@@ -48,6 +51,10 @@ interface RunInfo {
   fieldIds: string[];
   calendarName: string;
   timeZone: string;
+  /** Time window description, null for all time. */
+  windowLabel: string | null;
+  /** Priority filter, e.g. "High, Medium"; null = all priorities. */
+  priorities: string | null;
 }
 
 const timeZones: string[] = (() => {
@@ -64,6 +71,7 @@ function App() {
   const [siteUrl, setSiteUrl] = useState('');
   const [fields, setFields] = useState<FieldOption[]>([]);
   const [statuses, setStatuses] = useState<StatusInfo[]>([]);
+  const [priorities, setPriorities] = useState<{ id: string; name: string }[]>([]);
   const [calendars, setCalendars] = useState<WorkCalendar[]>([]);
   const [setupError, setSetupError] = useState<string | null>(null);
   const [optionsLoaded, setOptionsLoaded] = useState(false);
@@ -85,6 +93,10 @@ function App() {
   const [timeZone, setTimeZone] = useState('');
   const [reportType, setReportType] = useState<ReportView>('status');
   const [withTotal, setWithTotal] = useState(true);
+  const [timeWindow, setTimeWindow] = useState<TimeWindow>(ALL_TIME);
+  const [hideEmpty, setHideEmpty] = useState(false);
+  /** Only issues with these priorities; empty = all. */
+  const [priorityIds, setPriorityIds] = useState<string[]>([]);
 
   const [rows, setRows] = useState<IssueMetrics[]>([]);
   const [run, setRun] = useState<RunInfo | null>(null);
@@ -103,10 +115,11 @@ function App() {
       .getContext()
       .then((c) => setSiteUrl(String((c as { siteUrl?: string }).siteUrl ?? '').replace(/\/$/, '')))
       .catch(() => undefined);
-    call<{ fields: FieldOption[]; statuses: StatusInfo[] }>('getReportOptions').then((r) => {
+    call<{ fields: FieldOption[]; statuses: StatusInfo[]; priorities?: { id: string; name: string }[] }>('getReportOptions').then((r) => {
       if (r.error) return setSetupError(r.error);
       setFields(r.fields);
       setStatuses(r.statuses);
+      setPriorities(r.priorities ?? []);
       setFieldIds(DEFAULT_FIELDS.filter((id) => r.fields.some((f) => f.id === id)));
       setOptionsLoaded(true);
     });
@@ -158,6 +171,7 @@ function App() {
     setUserCalendars((list) => [...list.filter((x) => x.id !== c.id), c].sort((a, b) => Number(b.mine) - Number(a.mine) || a.name.localeCompare(b.name)));
   const addCalendarUsers = (found: UserInfo[]) =>
     found.length && setCalendarUsers((n) => ({ ...n, ...Object.fromEntries(found.map((u) => [u.accountId, u.displayName])) }));
+  const priorityOptions: PickerOption[] = useMemo(() => priorities.map((p) => ({ value: p.id, label: p.name })), [priorities]);
   const statusOptions: PickerOption[] = useMemo(() => statuses.map((s) => ({ value: s.id, label: s.name, tag: s.category })), [statuses]);
   const issueUrl = (key: string) => `${siteUrl}/browse/${encodeURIComponent(key)}`;
 
@@ -167,8 +181,8 @@ function App() {
     const snapshot = selectedUserCalendar
       ? (({ timezone, ...hours }) => ({ customHours: hours, customZone: timezone }))(selectedUserCalendar.calendar)
       : { customHours, customZone };
-    return { jql, fieldIds, reportType, statusMode, statusIds, calendarId, ...snapshot, timeZone, withTotal };
-  }, [jql, fieldIds, reportType, statusMode, statusIds, calendarId, customHours, customZone, timeZone, withTotal, selectedUserCalendar]);
+    return { jql, fieldIds, reportType, statusMode, statusIds, calendarId, ...snapshot, timeZone, withTotal, timeWindow, hideEmpty, priorityIds };
+  }, [jql, fieldIds, reportType, statusMode, statusIds, calendarId, customHours, customZone, timeZone, withTotal, selectedUserCalendar, timeWindow, hideEmpty, priorityIds]);
 
   /** Loads a preset; fields, statuses and calendars that no longer exist are dropped. */
   const applyPreset = (c: PresetConfig) => {
@@ -192,6 +206,11 @@ function App() {
     }
     setTimeZone(c.timeZone);
     setWithTotal(c.withTotal);
+    // Presets saved before the time window existed mean all time.
+    setTimeWindow(c.timeWindow ?? ALL_TIME);
+    setHideEmpty(c.hideEmpty ?? false);
+    const prioritySet = new Set(priorities.map((p) => p.id));
+    setPriorityIds((c.priorityIds ?? []).filter((id) => prioritySet.has(id)));
     setHoursOpen(false);
   };
 
@@ -201,9 +220,16 @@ function App() {
       setError('The chosen calendar was deleted or is no longer shared with you. Choose another one under "Count time as".');
       return;
     }
+    const windowErrors = validateTimeWindow(timeWindow).errors;
+    if (windowErrors.length) {
+      setError(windowErrors.join('. '));
+      return;
+    }
     lastJqlStore.set(jql);
     const id = ++runId.current;
-    const snapshot: RunInfo = { jql, fieldIds: [...fieldIds], calendarName: '', timeZone: '' };
+    const snapshot: RunInfo = { jql, fieldIds: [...fieldIds], calendarName: '', timeZone: '', windowLabel: null, priorities: priorityLabel() };
+    // The priority filter is added to the user's JQL.
+    const runJql = withPriorities(jql, priorityIds);
     setRows([]);
     setRun(snapshot);
     setError(null);
@@ -211,13 +237,13 @@ function App() {
     setTruncated(false);
     setPage(0);
     setRunning(true);
-    call<{ count: number | null }>('countIssues', { jql }).then((r) => id === runId.current && setTotal(r.count ?? null));
+    call<{ count: number | null }>('countIssues', { jql: runJql }).then((r) => id === runId.current && setTotal(r.count ?? null));
 
     let all: IssueMetrics[] = [];
     let token: string | null = null;
     do {
       const res: PageResponse & { error?: string } = await call<PageResponse>('getReportPage', {
-        jql,
+        jql: runJql,
         calendarId: calendarId === CUSTOM || selectedUserCalendar ? '' : calendarId,
         customCalendar:
           calendarId === CUSTOM && customHours
@@ -226,6 +252,7 @@ function App() {
               ? { ...selectedUserCalendar.calendar, timezone: timeZone || selectedUserCalendar.calendar.timezone }
               : undefined,
         timeZone: timeZone || undefined,
+        timeWindow: timeWindow.kind === 'all' ? undefined : timeWindow,
         fieldIds: snapshot.fieldIds,
         nextPageToken: token,
       });
@@ -236,7 +263,7 @@ function App() {
       }
       all = all.concat(res.rows);
       setRows(all);
-      setRun({ ...snapshot, calendarName: calendarLabel ?? res.calendarName, timeZone: res.timeZone });
+      setRun({ ...snapshot, calendarName: calendarLabel ?? res.calendarName, timeZone: res.timeZone, windowLabel: res.window?.label ?? null });
       token = res.nextPageToken;
     } while (token && all.length < MAX_ISSUES);
     if (id !== runId.current) return;
@@ -255,10 +282,13 @@ function App() {
   );
   const statusNames = useMemo(() => new Map(statuses.map((s) => [s.id, s.name])), [statuses]);
   const selection: StatusSelection = { mode: statusMode, statusIds };
+  // Issues without time in the window (only known for runs with a window).
+  const shownRows = useMemo(() => (hideEmpty ? rows.filter((r) => r.inWindow !== false) : rows), [rows, hideEmpty]);
+  const hiddenCount = rows.length - shownRows.length;
   const table = useMemo(
-    () => buildReportTable(rows, reportType, { statusSelection: selection, statusNames, fieldColumns, total: withTotal, statuses }),
+    () => buildReportTable(shownRows, reportType, { statusSelection: selection, statusNames, fieldColumns, total: withTotal, statuses }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rows, reportType, statusMode, statusIds, statusNames, fieldColumns, withTotal, statuses],
+    [shownRows, reportType, statusMode, statusIds, statusNames, fieldColumns, withTotal, statuses],
   );
 
   const sortedRows = useMemo(() => {
@@ -279,6 +309,12 @@ function App() {
   const visible = sortedRows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
   const sortBy = (col: string) => setSort((s) => (s?.col === col ? { col, dir: s.dir === 1 ? -1 : 1 } : { col, dir: 1 }));
   const arrow = (col: string) => (sort?.col === col ? (sort.dir === 1 ? ' ▲' : ' ▼') : '');
+
+  function priorityLabel(): string | null {
+    if (!priorityIds.length) return null;
+    const names = new Map(priorities.map((p) => [p.id, p.name]));
+    return priorityIds.map((id) => names.get(id) ?? id).join(', ');
+  }
 
   const statusSummary = () => {
     if (reportType !== 'status' || statusMode === 'all') return 'All statuses';
@@ -304,6 +340,8 @@ function App() {
           statuses: statusSummary(),
           calendar: run?.calendarName ?? '',
           timeZone: run?.timeZone ?? '',
+          timeWindow: run?.windowLabel ?? undefined,
+          priorities: run?.priorities ?? undefined,
           generatedAt: new Date(),
         },
         issueUrl,
@@ -343,6 +381,9 @@ function App() {
 
       <div className="toolbar">
         <MultiPicker label="Fields" options={fieldOptions} selected={fieldIds} onChange={setFieldIds} placeholder="No fields" />
+        {priorityOptions.length ? (
+          <MultiPicker label="Priorities" options={priorityOptions} selected={priorityIds} onChange={setPriorityIds} placeholder="All priorities" />
+        ) : null}
         <label className="field">
           Report
           <select value={reportType} onChange={(e) => setReportType(e.target.value as ReportView)}>
@@ -464,6 +505,39 @@ function App() {
             ))}
           </datalist>
         </label>
+        <div className="field">
+          Time window
+          <div style={{ display: 'flex', gap: 4 }}>
+            <select
+              value={timeWindow.kind}
+              onChange={(e) => {
+                const kind = e.target.value as WindowKind;
+                setTimeWindow(kind === 'custom' ? { kind, from: timeWindow.from ?? '', to: timeWindow.to ?? '' } : { kind });
+              }}
+              aria-label="Time window"
+            >
+              {WINDOW_OPTIONS.map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            {timeWindow.kind === 'custom' ? (
+              <>
+                <input type="date" value={timeWindow.from ?? ''} onChange={(e) => setTimeWindow({ ...timeWindow, from: e.target.value })} aria-label="First day" />
+                <input type="date" value={timeWindow.to ?? ''} onChange={(e) => setTimeWindow({ ...timeWindow, to: e.target.value })} aria-label="Last day" />
+              </>
+            ) : null}
+          </div>
+        </div>
+        {timeWindow.kind !== 'all' ? (
+          <label className="field">
+            &nbsp;
+            <span style={{ display: 'flex', gap: 6, alignItems: 'center', minHeight: 32, fontWeight: 400, color: 'var(--text)' }}>
+              <input type="checkbox" checked={hideEmpty} onChange={(e) => setHideEmpty(e.target.checked)} /> Hide issues with no time in the window
+            </span>
+          </label>
+        ) : null}
         {reportType === 'status' ? (
           <label className="field">
             &nbsp;
@@ -484,6 +558,7 @@ function App() {
       </div>
 
       <Chips label="Fields:" options={fieldOptions} selected={fieldIds} onChange={setFieldIds} />
+      {priorityIds.length ? <Chips label="Priorities:" options={priorityOptions} selected={priorityIds} onChange={setPriorityIds} /> : null}
       {reportType === 'status' && statusMode !== 'all' ? (
         <Chips label={statusMode === 'include' ? 'Include:' : 'Exclude:'} options={statusOptions} selected={statusIds} onChange={setStatusIds} />
       ) : null}
@@ -504,11 +579,18 @@ function App() {
         </div>
       ) : null}
 
+      {rows.length > 0 && reportType === 'leadCycle' && run?.windowLabel ? (
+        <div className="msg info">Lead and cycle time run from start to finish; the time window doesn't cut them.</div>
+      ) : null}
+
       {rows.length > 0 ? (
         <div className="results">
           <div className="results-head">
             <div className="meta">
-              {rows.length} issues · {run?.calendarName} · time zone {run?.timeZone} · {statusSummary()} · repeat visits summed
+              {hiddenCount ? `${shownRows.length} of ${rows.length}` : rows.length} issues
+              {hiddenCount ? ` (${hiddenCount} without time in the window hidden)` : ''} · {run?.calendarName} · time zone {run?.timeZone}
+              {run?.windowLabel ? ` · ${run.windowLabel}` : ''}
+              {run?.priorities ? ` · priorities: ${run.priorities}` : ''} · {statusSummary()} · repeat visits summed
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button type="button" onClick={exportCsv} disabled={running}>

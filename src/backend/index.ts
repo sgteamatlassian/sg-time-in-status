@@ -3,9 +3,10 @@ import { kvs } from '@forge/kvs';
 import { hoursPerDay, isValidTimeZone } from '../core/calendar';
 import { ASSET_FIELD_TYPE, fieldValueToText, selectReportFields } from '../core/fields';
 import { computeIssueMetrics, MetricOptions, statusSegments } from '../core/metrics';
+import { describeWindow, resolveTimeWindow, validateTimeWindow } from '../core/time-window';
 import { findCalendar, resolveStatusSets, validateCalendar, validateSettings, withDefaults } from '../core/settings';
 import { Settings, StatusInfo, WorkCalendar } from '../core/types';
-import { countIssues, getAssetNames, getFields, getIssueInput, getStatuses, searchIssueInputs } from './jira';
+import { countIssues, getAssetNames, getFields, getIssueInput, getPriorities, getStatuses, searchIssueInputs } from './jira';
 import { deletePreset, deleteUserCalendar, listPresets, listUserCalendars, savePreset, saveUserCalendar, searchUsers } from './presets';
 import { getSuggestData } from './suggest';
 
@@ -102,10 +103,19 @@ resolver.define('jqlSuggestions', async ({ context }) => {
 /** Fields and statuses for the report's pickers. Assets fields are flagged. */
 resolver.define('getReportOptions', async () => {
   try {
-    const [fields, statuses] = await Promise.all([getFields(), getStatuses()]);
+    const [fields, statuses, priorities] = await Promise.all([
+      getFields(),
+      getStatuses(),
+      // The priority filter is optional; without the list the page just hides it.
+      getPriorities().catch((e) => {
+        console.warn('getPriorities failed', e);
+        return [];
+      }),
+    ]);
     return {
       fields: fields.map((f) => ({ id: f.id, name: f.name, asset: f.custom === ASSET_FIELD_TYPE })),
       statuses,
+      priorities,
     };
   } catch (e) {
     console.error('getReportOptions failed', e);
@@ -117,7 +127,8 @@ resolver.define('getReportOptions', async () => {
  * One page of the report. The report page calls this repeatedly with the returned
  * `nextPageToken`, which keeps each invocation well inside Forge's time limit.
  * Payload: jql, nextPageToken, calendarId, timeZone (IANA), fieldIds (report columns),
- * customCalendar (working days/hours set in the report's popup; used instead of calendarId).
+ * customCalendar (working days/hours set in the report's popup; used instead of calendarId),
+ * timeWindow (only time inside it counts; resolved in the report's time zone).
  */
 resolver.define('getReportPage', async ({ payload }) => {
   const jql = String(payload?.jql ?? '').trim();
@@ -130,6 +141,8 @@ resolver.define('getReportPage', async ({ payload }) => {
     if (checked.errors.length) return { error: checked.errors.join('; ') };
     customCalendar = checked.value;
   }
+  const windowCheck = validateTimeWindow(payload?.timeWindow);
+  if (windowCheck.errors.length) return { error: windowCheck.errors.join('; ') };
   try {
     const allFields = await getFields();
     const { fields, unknown } = selectReportFields(payload?.fieldIds, allFields);
@@ -143,10 +156,13 @@ resolver.define('getReportPage', async ({ payload }) => {
     const opts = metricOptions(settings, statuses, payload?.calendarId, timeZone, customCalendar);
     const assetNames = await getAssetNames(page.issues.map((i) => i.fields), fields);
     const textOpts = { assetNames, timeZone: timeZone ?? opts.calendar?.timezone ?? 'UTC' };
+    const window = resolveTimeWindow(windowCheck.value, opts.now, textOpts.timeZone);
+    opts.window = window;
 
     return {
       ...calendarInfo(opts),
       timeZone: textOpts.timeZone,
+      window: window ? { label: describeWindow(windowCheck.value, window), fromDate: window.fromDate, toDate: window.toDate } : null,
       rows: page.issues.map((i) => ({
         ...computeIssueMetrics(i.input, opts),
         fields: Object.fromEntries(fields.map((f) => [f.id, fieldValueToText(i.fields[f.id], f, textOpts)])),

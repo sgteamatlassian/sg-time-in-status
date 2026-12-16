@@ -164,6 +164,13 @@ export async function getStatuses(): Promise<StatusInfo[]> {
   return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** All priorities, in the site's order. */
+export async function getPriorities(): Promise<{ id: string; name: string }[]> {
+  // /priority/search needs a scope this app doesn't have; the plain list only needs read:jira-work.
+  const list = await jira<{ id: string; name: string }[]>(route`/rest/api/3/priority`);
+  return list.map((p) => ({ id: p.id, name: p.name }));
+}
+
 // ---- Fields ----
 
 const FIELDS_TTL_MS = 5 * 60 * 1000;

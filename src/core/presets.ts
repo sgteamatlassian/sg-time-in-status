@@ -1,6 +1,7 @@
 // Report presets (REQ-06): saved report settings, shared for viewing and/or editing.
 // Pure logic only (model, permissions, validation); storage and Jira calls live in src/backend/presets.ts.
 
+import { TimeWindow, validateTimeWindow } from './time-window';
 import { isValidTimeZone } from './calendar';
 import { validateCalendar } from './settings';
 import { WorkCalendar } from './types';
@@ -33,6 +34,12 @@ export interface PresetConfig {
   /** '' = the calendar's zone. */
   timeZone: string;
   withTotal: boolean;
+  /** Which time counts (relative kinds stay relative). Presets saved before this existed mean all time. */
+  timeWindow: TimeWindow;
+  /** With a time window: hide issues that have no time inside it. */
+  hideEmpty: boolean;
+  /** Only issues with these priorities (ids); empty = all. */
+  priorityIds: string[];
 }
 
 export interface Preset extends SharedBase {
@@ -152,6 +159,12 @@ export function validatePresetConfig(input: unknown): { errors: string[]; value:
   // A user calendar also keeps a copy of its hours, used when a viewer of the preset can't see the calendar.
   if (calendarId.startsWith('user:') && !customHours) errors.push('The hours of the chosen calendar are missing');
 
+  const priorityIds = strings(o.priorityIds);
+  if (priorityIds.length > 100 || priorityIds.some((id) => !/^\d{1,10}$/.test(id))) errors.push('Invalid priorities');
+
+  const window = validateTimeWindow(o.timeWindow);
+  errors.push(...window.errors);
+
   return {
     errors,
     value: {
@@ -165,6 +178,9 @@ export function validatePresetConfig(input: unknown): { errors: string[]; value:
       customZone,
       timeZone,
       withTotal: o.withTotal !== false,
+      timeWindow: window.value,
+      hideEmpty: o.hideEmpty === true,
+      priorityIds,
     },
   };
 }

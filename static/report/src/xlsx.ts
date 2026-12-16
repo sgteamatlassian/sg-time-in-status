@@ -9,6 +9,10 @@ export interface ReportInfo {
   statuses: string;
   calendar: string;
   timeZone: string;
+  /** E.g. "Last 30 days (2026-11-17 – 2026-12-16)"; omitted = all time. */
+  timeWindow?: string;
+  /** Priority filter; omitted = all priorities. */
+  priorities?: string;
   generatedAt: Date;
 }
 
@@ -61,6 +65,8 @@ export function buildWorkbook(
     ['Statuses', info.statuses],
     ['Calendar', info.calendar],
     ['Time zone', info.timeZone],
+    ['Time window', info.timeWindow || 'All time'],
+    ['Priorities', info.priorities || 'All'],
     ['Issues', table.rows.length],
     ['Generated', info.generatedAt.toISOString().replace('T', ' ').slice(0, 19) + ' UTC'],
     ['Durations', 'Time in each status, repeat visits summed, format [h]:mm:ss'],

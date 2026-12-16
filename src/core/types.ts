@@ -120,6 +120,8 @@ export interface IssueMetrics {
   leadMs: Millis;
   /** First cycle-start status until done (or now); null if the issue never started. */
   cycleMs: Millis | null;
+  /** Set when the report has a time window: whether the issue has any time inside it. */
+  inWindow?: boolean;
   /** Report cell text per selected field id (current values; Assets as names). */
   fields?: Record<string, string>;
 }

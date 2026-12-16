@@ -22,6 +22,9 @@ const config: PresetConfig = {
   customZone: 'Europe/Berlin',
   timeZone: '',
   withTotal: true,
+  timeWindow: { kind: 'last30' },
+  hideEmpty: false,
+  priorityIds: ['2'],
 };
 
 function preset(over: Partial<Preset> = {}): Preset {

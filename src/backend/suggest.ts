@@ -38,8 +38,9 @@ export async function getSuggestData(): Promise<SuggestData> {
     projectKeys(),
     getStatuses().then((list) => list.map((s) => s.name)).catch(() => []),
     get<{ name?: string }[]>(route`/rest/api/3/issuetype`).then(names),
-    get<{ values?: { name?: string }[] }>(route`/rest/api/3/priority/search?maxResults=100`).then((r) => names(r?.values)),
-    get<{ values?: { name?: string }[] }>(route`/rest/api/3/resolution/search?maxResults=100`).then((r) => names(r?.values)),
+    // The /search variants need scopes this app doesn't have; the plain lists only need read:jira-work.
+    get<{ name?: string }[]>(route`/rest/api/3/priority`).then(names),
+    get<{ name?: string }[]>(route`/rest/api/3/resolution`).then(names),
     getFields().catch(() => []),
   ]);
   return buildSuggestData({
