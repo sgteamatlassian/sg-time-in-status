@@ -103,6 +103,8 @@ If the scopes change, the deploy needs `--approve MAJOR_VERSION_RULE` and the in
 
 Logs: `forge logs -e development`. Live dev loop: `forge tunnel`.
 
+**App icon:** `static/icons/time-in-status.svg` (status bars and a clock on SG blue, in the style of the Announcer apps). The manifest uses it for the report page (shown in Jira's Apps sidebar) and the issue panel. The icon on the app's tile in the [developer console](https://developer.atlassian.com/console/myapps/) is not taken from the manifest; it is uploaded there in the app's details.
+
 ## Scripts
 
 - `npm test`: unit tests (calculation, fields, report table, CSV/Excel export, presets, JQL colours and suggestions)
@@ -133,6 +135,7 @@ src/backend/    resolvers (index.ts), Jira REST calls (jira.ts), preset and own-
                 JQL suggestion data (suggest.ts)
 src/frontend/   UI Kit screens: issue-panel.tsx, admin.tsx, shared.tsx
 static/report/  Custom UI report page: public/ (index.html, styles.css), src/ (index.tsx, JqlInput,
-                HoursPopup, hours, MultiPicker, Presets, xlsx, api); build/ is generated and gitignored
+                HoursPopup, hours, MultiPicker, Presets, ZonePicker, xlsx, api); build/ is generated and gitignored
+static/icons/   app icon (time-in-status.svg)
 test/           Jest tests
 ```
