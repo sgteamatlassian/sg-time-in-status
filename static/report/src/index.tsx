@@ -15,6 +15,7 @@ import { CustomHours, HoursPopup, STANDARD_HOURS } from './HoursPopup';
 import { JqlInput, lastJqlStore } from './JqlInput';
 import { Chips, MultiPicker, PickerOption } from './MultiPicker';
 import { PresetBar, UserInfo } from './Presets';
+import { ZonePicker } from './ZonePicker';
 import { buildWorkbook } from './xlsx';
 
 const MAX_ISSUES = 5000;
@@ -56,14 +57,6 @@ interface RunInfo {
   /** Priority filter, e.g. "High, Medium"; null = all priorities. */
   priorities: string | null;
 }
-
-const timeZones: string[] = (() => {
-  try {
-    return (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') ?? [];
-  } catch {
-    return [];
-  }
-})();
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -496,15 +489,7 @@ function App() {
             />
           ) : null}
         </div>
-        <label className="field">
-          Time zone
-          <input list="tz-list" value={timeZone} onChange={(e) => setTimeZone(e.target.value)} placeholder="Calendar's zone" />
-          <datalist id="tz-list">
-            {timeZones.map((z) => (
-              <option key={z} value={z} />
-            ))}
-          </datalist>
-        </label>
+        <ZonePicker label="Time zone" value={timeZone} onChange={setTimeZone} placeholder="Calendar's zone" />
         <div className="field">
           Time window
           <div style={{ display: 'flex', gap: 4 }}>

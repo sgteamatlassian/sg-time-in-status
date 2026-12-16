@@ -3,6 +3,7 @@ import { CalendarSummary } from '../../../src/core/user-calendars';
 import { call } from './api';
 import { CustomHours, DAYS, DayRow, minutes, rowsToHours, STANDARD_HOURS, toRows } from './hours';
 import { ShareMenu, sharingText, UserInfo } from './Presets';
+import { ZonePicker } from './ZonePicker';
 
 export type { CustomHours } from './hours';
 export { STANDARD_HOURS } from './hours';
@@ -151,10 +152,9 @@ export function HoursPopup(props: {
         Holidays <span className="hint">one YYYY-MM-DD date per line</span>
         <textarea rows={3} value={holidays} onChange={(e) => setHolidays(e.target.value)} spellCheck={false} />
       </label>
-      <label className="field" style={{ marginTop: 8 }}>
-        Time zone of these hours
-        <input list="tz-list" value={zone} onChange={(e) => setZone(e.target.value)} />
-      </label>
+      <div style={{ marginTop: 8 }}>
+        <ZonePicker label="Time zone of these hours" value={zone} onChange={setZone} />
+      </div>
       {props.reportZone ? (
         <div className="hint" style={{ marginTop: 4 }}>
           The report's Time zone ({props.reportZone}) is used while it is set.
