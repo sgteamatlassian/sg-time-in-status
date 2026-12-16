@@ -64,8 +64,18 @@ export interface WorkCalendar {
   dayStart: string;
   /** "HH:mm", must be after dayStart (overnight shifts are not supported). */
   dayEnd: string;
+  /**
+   * Optional hours for single weekdays ("0" = Sunday ... "6" = Saturday), overriding
+   * dayStart/dayEnd on that day, e.g. Friday 09:00-13:00. Only used for working days.
+   */
+  dayHours?: Partial<Record<string, DayHours>>;
   /** Non-working dates, "YYYY-MM-DD". */
   holidays: string[];
+}
+
+export interface DayHours {
+  start: string;
+  end: string;
 }
 
 /** A named set of statuses whose time is added up (e.g. "Active work"). */
@@ -110,6 +120,10 @@ export interface IssueMetrics {
   leadMs: Millis;
   /** First cycle-start status until done (or now); null if the issue never started. */
   cycleMs: Millis | null;
+  /** Set when the report has a time window: whether the issue has any time inside it. */
+  inWindow?: boolean;
+  /** Report cell text per selected field id (current values; Assets as names). */
+  fields?: Record<string, string>;
 }
 
 export const UNASSIGNED_ID = '__unassigned__';

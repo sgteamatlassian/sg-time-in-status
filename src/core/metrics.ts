@@ -1,4 +1,5 @@
 import { duration } from './calendar';
+import { clipSegments, ResolvedWindow } from './time-window';
 import { buildSegments } from './timeline';
 import {
   Bucket,
@@ -18,6 +19,8 @@ export interface MetricOptions {
   statusGroups: StatusGroup[];
   cycleStartStatusIds: Set<string>;
   doneStatusIds: Set<string>;
+  /** Only time inside this window counts for status, assignee and group times (not lead/cycle time). */
+  window?: Pick<ResolvedWindow, 'start' | 'end'> | null;
 }
 
 /** Sums segments per value, in order of first appearance. */
@@ -100,6 +103,8 @@ export function computeIssueMetrics(issue: IssueInput, opts: MetricOptions): Iss
   const statuses = statusSegments(issue, opts.now);
   const assignees = assigneeSegments(issue, opts.now);
   const { done, leadMs, cycleMs } = leadAndCycle(issue.created, statuses, opts);
+  const inStatuses = clipSegments(statuses, opts.window ?? null);
+  const inAssignees = clipSegments(assignees, opts.window ?? null);
   return {
     id: issue.id,
     key: issue.key,
@@ -107,9 +112,10 @@ export function computeIssueMetrics(issue: IssueInput, opts: MetricOptions): Iss
     issueType: issue.issueType,
     currentStatus: issue.currentStatus.name,
     done,
-    byStatus: aggregate(statuses, opts.calendar),
-    byAssignee: aggregate(assignees, opts.calendar, UNASSIGNED_ID),
-    byGroup: groupBuckets(statuses, opts.statusGroups, opts.calendar),
+    byStatus: aggregate(inStatuses, opts.calendar),
+    byAssignee: aggregate(inAssignees, opts.calendar, UNASSIGNED_ID),
+    byGroup: groupBuckets(inStatuses, opts.statusGroups, opts.calendar),
+    ...(opts.window ? { inWindow: inStatuses.length > 0 } : {}),
     leadMs,
     cycleMs,
   };

@@ -3,3 +3,4 @@ coverage/
 .forge/
 .DS_Store
 .env
+static/report/build/

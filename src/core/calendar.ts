@@ -77,11 +77,25 @@ export function parseHHMM(value: string): number | null {
   return h * 60 + mi;
 }
 
-/** Length of one working day in hours (used to display "1d" as one working day). */
+/** Working hours of one weekday (0 = Sunday): its own hours if set, else the calendar's default. */
+export function hoursForDay(cal: WorkCalendar, weekday: number): { start: string; end: string } {
+  const own = cal.dayHours?.[String(weekday)];
+  return own ? { start: own.start, end: own.end } : { start: cal.dayStart, end: cal.dayEnd };
+}
+
+/**
+ * Length of a working day in hours (used to display "1d" as one working day):
+ * the average over the working days, rounded to a quarter hour.
+ */
 export function hoursPerDay(cal: WorkCalendar): number {
-  const start = parseHHMM(cal.dayStart) ?? 0;
-  const end = parseHHMM(cal.dayEnd) ?? 24 * 60;
-  return Math.max(0, end - start) / 60;
+  const days = cal.workingDays.length ? cal.workingDays : [1];
+  const total = days.reduce((sum, d) => {
+    const h = hoursForDay(cal, d);
+    const start = parseHHMM(h.start) ?? 0;
+    const end = parseHHMM(h.end) ?? 24 * 60;
+    return sum + Math.max(0, end - start);
+  }, 0);
+  return Math.round(total / days.length / 15) / 4;
 }
 
 interface DayWindow {
@@ -93,8 +107,8 @@ interface DayWindow {
 interface CompiledCalendar {
   holidays: Set<string>;
   days: Set<number>;
-  startMin: number;
-  endMin: number;
+  /** Working minutes per weekday (index 0 = Sunday). */
+  minutes: { startMin: number; endMin: number }[];
   windows: Map<string, DayWindow>;
 }
 
@@ -103,15 +117,19 @@ const compiled = new WeakMap<WorkCalendar, CompiledCalendar>();
 function compile(cal: WorkCalendar): CompiledCalendar {
   let c = compiled.get(cal);
   if (!c) {
-    const startMin = parseHHMM(cal.dayStart);
-    const endMin = parseHHMM(cal.dayEnd);
-    if (startMin === null || endMin === null || endMin <= startMin) {
-      throw new Error(`Calendar "${cal.name}": working hours must be HH:mm with end after start`);
-    }
+    const minutes = [0, 1, 2, 3, 4, 5, 6].map((weekday) => {
+      const h = hoursForDay(cal, weekday);
+      const startMin = parseHHMM(h.start);
+      const endMin = parseHHMM(h.end);
+      if (startMin === null || endMin === null || endMin <= startMin) {
+        throw new Error(`Calendar "${cal.name}": working hours must be HH:mm with end after start`);
+      }
+      return { startMin, endMin };
+    });
     if (!isValidTimeZone(cal.timezone)) {
       throw new Error(`Calendar "${cal.name}": unknown time zone "${cal.timezone}"`);
     }
-    c = { holidays: new Set(cal.holidays), days: new Set(cal.workingDays), startMin, endMin, windows: new Map() };
+    c = { holidays: new Set(cal.holidays), days: new Set(cal.workingDays), minutes, windows: new Map() };
     compiled.set(cal, c);
   }
   return c;
@@ -128,10 +146,11 @@ function dayWindow(cal: WorkCalendar, c: CompiledCalendar, y: number, m: number,
     if (!c.days.has(weekday) || c.holidays.has(key)) {
       w = { midnight, from: null, to: null };
     } else {
+      const { startMin, endMin } = c.minutes[weekday];
       w = {
         midnight,
-        from: zonedToUtc(y, m, d, Math.floor(c.startMin / 60), c.startMin % 60, cal.timezone),
-        to: zonedToUtc(y, m, d, Math.floor(c.endMin / 60), c.endMin % 60, cal.timezone),
+        from: zonedToUtc(y, m, d, Math.floor(startMin / 60), startMin % 60, cal.timezone),
+        to: zonedToUtc(y, m, d, Math.floor(endMin / 60), endMin % 60, cal.timezone),
       };
     }
     c.windows.set(key, w);
