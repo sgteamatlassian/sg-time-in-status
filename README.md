@@ -24,12 +24,24 @@ The report page is a Custom UI app (React, built with esbuild from `static/repor
 - **Fields:** any system or custom field as a column (max. 30), with the issue's *current* value. Multi-value fields go in one cell, separated by `; `. Fields that share a name show their id, e.g. "Product (customfield_10674)".
 - **Assets fields:** shown by object name, never the id. Names are looked up as the current user and, for objects the user can't see, with the app's rights; they are cached for 10 minutes. If a name can't be read, the cell says "(asset name not available)".
 - **Statuses:** *All*, *Include* (only the chosen statuses, in the chosen order) or *Exclude*. With All/Exclude, columns are ordered To Do → In Progress → Done, then by name. Column headers use the status's current name (the changelog keeps old names after a rename).
-- **Count time as:** calendar time (24/7), one of the calendars from the settings, or own hours: *Hours…* opens a popup with working days, start and end time per weekday, and holidays. Own hours apply only to this report.
+- **Count time as:** calendar time (24/7), one of the calendars from the settings (*Calendars*), your own or shared calendars (*My calendars*, *Shared with me*), or custom hours. *Hours…* opens a popup with working days, start and end time per weekday, holidays and the hours' time zone. *Apply* uses them for this report only; they can also be saved as an own calendar (see [Own calendars](#own-calendars)).
 - **Time zone:** overrides the calendar's zone, both for working hours and for date fields.
 - **Durations:** HH:MM:SS (hours can exceed 24); repeat visits to a status are summed. Optional *Total* column (sum of the shown status columns). Click a header to sort.
 - **Export:**
   - *CSV:* UTF-8 with BOM (opens correctly in Excel). Columns: Key, Link (ticket URL), fields, durations. Cells starting with `=`, `+`, `-`, `@`, tab or carriage return get a leading apostrophe, so spreadsheets never run them as formulas.
   - *Excel (.xlsx):* the key links to the ticket, durations are real time values (`[h]:mm:ss`, so they can be summed), frozen header row and filters, plus a *Report info* sheet with the JQL, report type, statuses, calendar and time zone.
+
+### Own calendars
+
+Anyone can define calendars in the *Hours…* popup, without admin rights. They are shared the same way as presets.
+
+- **Save as new calendar…:** saves the popup's hours, holidays and time zone under a name. New calendars are private.
+- **Save to "name":** stores the popup's hours in the selected calendar (owner and editors).
+- **Share, rename, delete…:** the same Share menu as for presets: *Who can view* and *Who can edit* (Only me, Everyone, Specific people). Only the owner changes sharing or deletes.
+- Deleting the selected calendar keeps its hours on the page as custom hours, so the report doesn't change.
+- A preset on an own calendar refers to it, so later changes to the calendar apply. It also keeps a copy of the hours: people who can't see the calendar get those hours as custom hours.
+- The report's *Time zone* field still overrides the calendar's zone.
+- Calendars are stored in Forge KVS as `ucal:<uuid>`, with the same permission checks as presets. Limits: 100 calendars per owner. The admin calendars in the settings are separate and unchanged.
 
 ### Presets
 
@@ -105,12 +117,13 @@ Logs: `forge logs -e development`. Live dev loop: `forge tunnel`.
 manifest.yml
 scripts/        build-ui.mjs (esbuild for the report page)
 src/core/       pure logic: timeline, calendar, metrics, settings, report table, formatting,
-                fields (field values as text, Assets), presets (model, permissions, validation),
+                fields (field values as text, Assets), presets (model, sharing rules, validation),
+                user-calendars (own calendars, shared like presets),
                 jql-highlight and jql-suggest (the JQL field's colours and suggestions)
-src/backend/    resolvers (index.ts), Jira REST calls (jira.ts), preset storage and user search (presets.ts),
+src/backend/    resolvers (index.ts), Jira REST calls (jira.ts), preset and own-calendar storage, user search (presets.ts),
                 JQL suggestion data (suggest.ts)
 src/frontend/   UI Kit screens: issue-panel.tsx, admin.tsx, shared.tsx
 static/report/  Custom UI report page: public/ (index.html, styles.css), src/ (index.tsx, JqlInput,
-                HoursPopup, MultiPicker, Presets, xlsx, api); build/ is generated and gitignored
+                HoursPopup, hours, MultiPicker, Presets, xlsx, api); build/ is generated and gitignored
 test/           Jest tests
 ```
