@@ -7,6 +7,7 @@ import { findCalendar, resolveStatusSets, validateCalendar, validateSettings, wi
 import { Settings, StatusInfo, WorkCalendar } from '../core/types';
 import { countIssues, getAssetNames, getFields, getIssueInput, getStatuses, searchIssueInputs } from './jira';
 import { deletePreset, listPresets, savePreset, searchUsers } from './presets';
+import { getSuggestData } from './suggest';
 
 const SETTINGS_KEY = 'settings:v1';
 const ADMIN_MODULE_KEY = 'tis-admin';
@@ -85,6 +86,17 @@ resolver.define('getIssueMetrics', async ({ payload, context }) => {
 resolver.define('countIssues', async ({ payload }) => {
   const jql = String(payload?.jql ?? '').trim();
   return { count: jql ? await countIssues(jql) : 0 };
+});
+
+/** Fields, operators and values for the report's JQL field (a typing aid; the search itself is unchanged). */
+resolver.define('jqlSuggestions', async ({ context }) => {
+  if (context.moduleKey !== REPORT_MODULE_KEY) return { error: 'Only available on the report page' };
+  try {
+    return await getSuggestData();
+  } catch (e) {
+    console.error('jqlSuggestions failed', e);
+    return { error: errorMessage(e) };
+  }
 });
 
 /** Fields and statuses for the report's pickers. Assets fields are flagged. */

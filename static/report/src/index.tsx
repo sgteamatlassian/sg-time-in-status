@@ -9,6 +9,7 @@ import { buildReportTable, ReportView, StatusSelection, tableToCsv } from '../..
 import { IssueMetrics, StatusInfo, WorkCalendar } from '../../../src/core/types';
 import { call, download } from './api';
 import { CustomHours, HoursPopup, STANDARD_HOURS } from './HoursPopup';
+import { JqlInput, lastJqlStore } from './JqlInput';
 import { Chips, MultiPicker, PickerOption } from './MultiPicker';
 import { PresetBar } from './Presets';
 import { buildWorkbook } from './xlsx';
@@ -67,7 +68,7 @@ function App() {
   const [optionsLoaded, setOptionsLoaded] = useState(false);
   const [calendarsLoaded, setCalendarsLoaded] = useState(false);
 
-  const [jql, setJql] = useState('');
+  const [jql, setJql] = useState(() => lastJqlStore.get());
   const [fieldIds, setFieldIds] = useState<string[]>([]);
   const [statusMode, setStatusMode] = useState<StatusSelection['mode']>('all');
   const [statusIds, setStatusIds] = useState<string[]>([]);
@@ -155,6 +156,8 @@ function App() {
   };
 
   const start = async () => {
+    if (!jql.trim() || running) return;
+    lastJqlStore.set(jql);
     const id = ++runId.current;
     const snapshot: RunInfo = { jql, fieldIds: [...fieldIds], calendarName: '', timeZone: '' };
     setRows([]);
@@ -280,10 +283,16 @@ function App() {
       <PresetBar config={presetConfig} onApply={applyPreset} ready={optionsLoaded && calendarsLoaded} />
 
       <div className="toolbar">
-        <label className="field grow">
-          JQL
-          <textarea rows={2} value={jql} onChange={(e) => setJql(e.target.value)} spellCheck={false} placeholder={`e.g. ${JQL_EXAMPLE}`} />
-        </label>
+        <div className="searchbar">
+          <span className="jql-badge">JQL</span>
+          <JqlInput value={jql} onChange={setJql} onEnter={start} placeholder={`e.g. ${JQL_EXAMPLE}`} />
+          <button type="button" className="subtle search-go" onClick={start} disabled={!jql.trim() || running} title="Run report" aria-label="Run report">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+              <circle cx="7" cy="7" r="4.5" />
+              <path d="M10.5 10.5 14 14" />
+            </svg>
+          </button>
+        </div>
       </div>
 
       <div className="toolbar">

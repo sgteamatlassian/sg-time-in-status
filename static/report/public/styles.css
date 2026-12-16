@@ -121,3 +121,27 @@ button.small { min-height: 24px; font-size: 12px; padding: 0 6px; margin-top: 4p
 button.danger { background: var(--ds-background-danger-bold, #c9372c); color: var(--ds-text-inverse, #fff); }
 button.danger:hover { background: var(--ds-background-danger-bold-hovered, #ae2e24); }
 button.danger-text { color: var(--ds-text-danger, #ae2e24); }
+
+/* JQL field (as in the portal's Reporting): a "JQL" badge, one wide field with the run button inside,
+   coloured query and suggestions. The field's own text is transparent; the copy behind it is coloured.
+   Both use the same font, padding and wrapping, so they line up row by row. */
+.searchbar { position: relative; flex: 1 1 360px; display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.jql-badge { flex: none; margin-top: 4px; padding: 3px 8px; border: 1px solid var(--accent); border-radius: 4px; background: var(--ds-background-selected, #e9f2ff); color: var(--ds-text-selected, #0c66e4); font-size: 12px; font-weight: 600; }
+.jql-input { position: relative; display: block; flex: 1; min-width: 0; }
+.jql-input textarea, .jql-paint { display: block; width: 100%; margin: 0; padding: 4px 38px 4px 8px; border: 1px solid var(--border); border-radius: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 22px; letter-spacing: 0; white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; }
+.jql-input textarea { position: relative; z-index: 1; min-height: 32px; resize: none; overflow: hidden; background: transparent; color: transparent; caret-color: var(--text); }
+.jql-input textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.jql-input textarea::placeholder { color: var(--subtlest); }
+.jql-input textarea::selection { background: var(--ds-background-selected, #b3d4ff80); color: transparent; }
+.jql-paint { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; border-color: transparent; background: var(--surface); color: var(--text); }
+.q-field, .q-function { color: var(--ds-text-accent-blue, #0055cc); }
+.q-keyword { color: var(--ds-text-accent-purple, #5e4db2); }
+.q-string, .q-value { color: var(--ds-text-accent-green, #216e4e); }
+.q-number { color: var(--ds-text-accent-teal, #206a83); }
+.q-operator, .q-punct { color: var(--subtle); }
+.jql-suggestions { position: absolute; z-index: 20; top: 100%; left: 0; margin: 2px 0 0; padding: 4px 0; list-style: none; min-width: 220px; max-width: 100%; max-height: 300px; overflow-y: auto; background: var(--raised); border: 1px solid var(--border); border-radius: 4px; box-shadow: var(--ds-shadow-overlay, 0 4px 12px rgba(9, 30, 66, 0.2)); font-size: 14px; font-weight: 400; color: var(--text); }
+.jql-suggestions li { padding: 5px 12px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jql-suggestions li.active, .jql-suggestions li:hover { background: var(--ds-background-selected, #deebff); }
+button.search-go { position: absolute; top: 2px; right: 2px; z-index: 2; min-height: 28px; padding: 0 8px; background: transparent; }
+button.search-go:hover { background: var(--hover); }
+button.search-go svg { display: block; }
