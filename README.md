@@ -14,7 +14,13 @@ Reports how long work items spend in each status, with each assignee and in stat
 
 The report page is a Custom UI app (React, built with esbuild from `static/report/src` into `static/report/build`). The issue panel and admin page are UI Kit.
 
-- **JQL:** any query the user can run. Issues load 50 at a time with a progress bar; up to 5,000 issues.
+- **JQL:** any query the user can run. Issues load 50 at a time with a progress bar; up to 5,000 issues. The field works like the one in the portal app (jsm-portal-jql-search):
+  - The query is coloured: fields, operators, values, keywords and functions.
+  - Suggestions appear while typing: field names (system and custom), operators that fit the field, values, AND / OR / ORDER BY, and ORDER BY fields with ASC / DESC. Up/Down choose, Enter or Tab take one, Escape closes the list.
+  - Values are suggested for project (keys), status, issue type, priority and resolution (read as the current user, so only what they can see), date shortcuts (`-7d`, `startOfMonth()`, …), `currentUser()` for people fields and functions such as `openSprints()`. Components, versions, labels and Assets values have no list.
+  - Custom fields that share a name with another field are offered as e.g. "Product (cf[10674])" and written as `cf[10674]`, so the query is not ambiguous.
+  - Enter (without a chosen suggestion) runs the report; so does the magnifier button in the field. Pasted line breaks become spaces.
+  - The last query run is kept in the browser and filled in when the page opens again (a chosen preset replaces it).
 - **Fields:** any system or custom field as a column (max. 30), with the issue's *current* value. Multi-value fields go in one cell, separated by `; `. Fields that share a name show their id, e.g. "Product (customfield_10674)".
 - **Assets fields:** shown by object name, never the id. Names are looked up as the current user and, for objects the user can't see, with the app's rights; they are cached for 10 minutes. If a name can't be read, the cell says "(asset name not available)".
 - **Statuses:** *All*, *Include* (only the chosen statuses, in the chosen order) or *Exclude*. With All/Exclude, columns are ordered To Do → In Progress → Done, then by name. Column headers use the status's current name (the changelog keeps old names after a rename).
@@ -79,7 +85,7 @@ Logs: `forge logs -e development`. Live dev loop: `forge tunnel`.
 
 ## Scripts
 
-- `npm test`: unit tests (calculation, fields, report table, CSV/Excel export, presets)
+- `npm test`: unit tests (calculation, fields, report table, CSV/Excel export, presets, JQL colours and suggestions)
 - `npm run typecheck`: TypeScript check of backend and both UIs
 - `npm run build:ui`: builds the report page into `static/report/build`
 - `npm run deploy`: `build:ui`, then deploy to development
@@ -99,10 +105,12 @@ Logs: `forge logs -e development`. Live dev loop: `forge tunnel`.
 manifest.yml
 scripts/        build-ui.mjs (esbuild for the report page)
 src/core/       pure logic: timeline, calendar, metrics, settings, report table, formatting,
-                fields (field values as text, Assets), presets (model, permissions, validation)
-src/backend/    resolvers (index.ts), Jira REST calls (jira.ts), preset storage and user search (presets.ts)
+                fields (field values as text, Assets), presets (model, permissions, validation),
+                jql-highlight and jql-suggest (the JQL field's colours and suggestions)
+src/backend/    resolvers (index.ts), Jira REST calls (jira.ts), preset storage and user search (presets.ts),
+                JQL suggestion data (suggest.ts)
 src/frontend/   UI Kit screens: issue-panel.tsx, admin.tsx, shared.tsx
-static/report/  Custom UI report page: public/ (index.html, styles.css), src/ (index.tsx, HoursPopup,
-                MultiPicker, Presets, xlsx, api); build/ is generated and gitignored
+static/report/  Custom UI report page: public/ (index.html, styles.css), src/ (index.tsx, JqlInput,
+                HoursPopup, MultiPicker, Presets, xlsx, api); build/ is generated and gitignored
 test/           Jest tests
 ```
