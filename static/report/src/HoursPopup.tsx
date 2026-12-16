@@ -1,71 +1,43 @@
 import { useEffect, useRef, useState } from 'react';
-import { WorkCalendar } from '../../../src/core/types';
+import { CalendarSummary } from '../../../src/core/user-calendars';
+import { call } from './api';
+import { CustomHours, DAYS, DayRow, minutes, rowsToHours, STANDARD_HOURS, toRows } from './hours';
+import { ShareMenu, sharingText, UserInfo } from './Presets';
 
-/** Working days and hours set in the popup, sent with the report (timezone comes from the report). */
-export type CustomHours = Pick<WorkCalendar, 'workingDays' | 'dayStart' | 'dayEnd' | 'dayHours' | 'holidays'>;
+export type { CustomHours } from './hours';
+export { STANDARD_HOURS } from './hours';
 
-interface DayRow {
-  day: number;
-  on: boolean;
-  start: string;
-  end: string;
-}
-
-const DAYS: [number, string][] = [
-  [1, 'Monday'],
-  [2, 'Tuesday'],
-  [3, 'Wednesday'],
-  [4, 'Thursday'],
-  [5, 'Friday'],
-  [6, 'Saturday'],
-  [0, 'Sunday'],
-];
-
-export const STANDARD_HOURS: CustomHours = { workingDays: [1, 2, 3, 4, 5], dayStart: '09:00', dayEnd: '17:00', holidays: [] };
-
-function toRows(h: CustomHours): DayRow[] {
-  return DAYS.map(([day]) => {
-    const own = h.dayHours?.[String(day)];
-    return { day, on: h.workingDays.includes(day), start: own?.start ?? h.dayStart, end: own?.end ?? h.dayEnd };
-  });
-}
-
-/** Rows -> calendar hours: the most common hours become the default, other days get their own. */
-export function rowsToHours(rows: DayRow[], holidays: string[]): CustomHours {
-  const on = rows.filter((r) => r.on);
-  const counts = new Map<string, number>();
-  for (const r of on) counts.set(`${r.start}-${r.end}`, (counts.get(`${r.start}-${r.end}`) ?? 0) + 1);
-  const common = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '09:00-17:00';
-  const [dayStart, dayEnd] = common.split('-');
-  const dayHours: Record<string, { start: string; end: string }> = {};
-  for (const r of on) if (r.start !== dayStart || r.end !== dayEnd) dayHours[String(r.day)] = { start: r.start, end: r.end };
-  return {
-    workingDays: on.map((r) => r.day).sort((a, b) => a - b),
-    dayStart,
-    dayEnd,
-    ...(Object.keys(dayHours).length ? { dayHours } : {}),
-    holidays,
-  };
-}
-
-const minutes = (hhmm: string) => {
-  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
-  return m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
-};
+type Mode = 'edit' | 'saveas' | 'share';
 
 /**
- * Small popup next to "Count time as": a working-hours row per weekday plus holidays,
- * starting from the selected calendar. Applies only to this report.
+ * Small popup next to "Count time as": a working-hours row per weekday, holidays and a time zone,
+ * starting from the selected calendar. Apply uses the hours for this report only; they can also be
+ * saved as an own calendar (new, or over the selected one) and shared like presets.
  */
 export function HoursPopup(props: {
   start: CustomHours;
   startName: string;
-  timeZone: string;
-  onApply: (hours: CustomHours) => void;
+  /** Zone the start hours are in. */
+  startZone: string;
+  /** Set when the report's own Time zone field overrides calendar zones. */
+  reportZone: string;
+  /** The selected own calendar, if one is selected. */
+  calendar: CalendarSummary | null;
+  names: Record<string, string>;
+  onNames: (found: UserInfo[]) => void;
+  onApply: (hours: CustomHours, zone: string) => void;
+  /** A calendar was created or changed; the page selects it. */
+  onSaved: (c: CalendarSummary) => void;
+  onDeleted: (c: CalendarSummary) => void;
   onClose: () => void;
 }) {
   const [rows, setRows] = useState<DayRow[]>(() => toRows(props.start));
   const [holidays, setHolidays] = useState(props.start.holidays.join('\n'));
+  const [zone, setZone] = useState(props.startZone);
+  const [mode, setMode] = useState<Mode>('edit');
+  const [newName, setNewName] = useState(props.calendar ? `${props.calendar.name} (copy)` : '');
+  const [busy, setBusy] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -91,18 +63,64 @@ export function HoursPopup(props: {
     ? `${DAYS.find(([d]) => d === badRow.day)?.[1]}: the working day must end after it starts`
     : badHoliday
       ? `"${badHoliday}" is not a date (YYYY-MM-DD)`
-      : null;
+      : !zone.trim()
+        ? 'Enter a time zone'
+        : null;
 
   const copyMonday = () => {
     const mon = rows.find((r) => r.day === 1)!;
     setRows((rs) => rs.map((r) => (r.on ? { ...r, start: mon.start, end: mon.end } : r)));
   };
 
+  const body = () => ({ ...rowsToHours(rows, holidayList), timezone: zone.trim() });
+
+  /** Saves over the selected calendar (id) or as a new one (name). */
+  const saveCalendar = async (payload: Record<string, unknown>) => {
+    setBusy(true);
+    setSaveError(null);
+    const res = await call<{ calendar: CalendarSummary }>('saveUserCalendar', { ...payload, calendar: body() });
+    setBusy(false);
+    if (res.error) return setSaveError(res.error);
+    props.onSaved(res.calendar);
+  };
+
+  const cal = props.calendar;
+
+  if (mode === 'share' && cal) {
+    return (
+      <div className="hours-pop" ref={ref} role="dialog" aria-label="Share calendar">
+        <ShareMenu
+          key={cal.id + cal.updatedAt}
+          item={cal}
+          kind="calendar"
+          embedded
+          names={props.names}
+          onNames={props.onNames}
+          onClose={() => setMode('edit')}
+          save={async (patch) => {
+            const res = await call<{ calendar: CalendarSummary }>('saveUserCalendar', { id: cal.id, ...patch });
+            if (res.error) return res.error;
+            props.onSaved(res.calendar);
+            return null;
+          }}
+          remove={async () => {
+            const res = await call<{ ok: true }>('deleteUserCalendar', { id: cal.id });
+            if (res.error) return res.error;
+            props.onDeleted(cal);
+            return null;
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="hours-pop" ref={ref} role="dialog" aria-label="Working hours">
       <div className="hours-head">
         <strong>Working hours</strong>
-        <span className="hint">Starting from: {props.startName}</span>
+        <span className="hint">
+          {cal ? `Calendar: ${cal.name} · ${cal.mine ? sharingText(cal) : `by ${props.names[cal.ownerId] ?? 'someone'}${cal.canEdit ? '' : ', view only'}`}` : `Starting from: ${props.startName}`}
+        </span>
       </div>
       <table className="hours-table">
         <tbody>
@@ -133,23 +151,81 @@ export function HoursPopup(props: {
         Holidays <span className="hint">one YYYY-MM-DD date per line</span>
         <textarea rows={3} value={holidays} onChange={(e) => setHolidays(e.target.value)} spellCheck={false} />
       </label>
-      <div className="hint" style={{ marginTop: 4 }}>
-        Hours are in the time zone {props.timeZone}. These hours apply to this report only.
-      </div>
+      <label className="field" style={{ marginTop: 8 }}>
+        Time zone of these hours
+        <input list="tz-list" value={zone} onChange={(e) => setZone(e.target.value)} />
+      </label>
+      {props.reportZone ? (
+        <div className="hint" style={{ marginTop: 4 }}>
+          The report's Time zone ({props.reportZone}) is used while it is set.
+        </div>
+      ) : null}
       {error ? <div className="msg error" style={{ margin: '8px 0 0' }}>{error}</div> : null}
-      <div className="picker-actions">
-        <button type="button" className="subtle" onClick={() => setRows(toRows(STANDARD_HOURS))}>
-          Mon–Fri 09:00–17:00
-        </button>
-        <span style={{ display: 'flex', gap: 8 }}>
-          <button type="button" className="subtle" onClick={props.onClose}>
-            Cancel
-          </button>
-          <button type="button" className="primary" disabled={Boolean(error)} onClick={() => props.onApply(rowsToHours(rows, holidayList))}>
-            Apply
-          </button>
-        </span>
-      </div>
+      {saveError ? <div className="msg error" style={{ margin: '8px 0 0' }}>{saveError}</div> : null}
+      {mode === 'saveas' ? (
+        <form
+          className="calendar-save"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!error && newName.trim()) saveCalendar({ name: newName });
+          }}
+        >
+          <label className="field">
+            Calendar name
+            <input value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={80} autoFocus />
+          </label>
+          <div className="hint">New calendars are private. Share them with Share….</div>
+          <div className="picker-actions">
+            <span />
+            <span style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className="subtle" onClick={() => setMode('edit')} disabled={busy}>
+                Back
+              </button>
+              <button type="submit" className="primary" disabled={busy || Boolean(error) || !newName.trim()}>
+                {busy ? 'Saving…' : 'Save calendar'}
+              </button>
+            </span>
+          </div>
+        </form>
+      ) : (
+        <>
+          <div className="calendar-actions">
+            <span className="hint">My calendars:</span>
+            <button type="button" className="subtle small" onClick={() => setMode('saveas')} disabled={busy}>
+              Save as new calendar…
+            </button>
+            {cal?.canEdit ? (
+              <button type="button" className="subtle small" onClick={() => saveCalendar({ id: cal.id, expectedUpdatedAt: cal.updatedAt })} disabled={busy || Boolean(error)}>
+                {busy ? 'Saving…' : `Save to "${cal.name}"`}
+              </button>
+            ) : null}
+            {cal ? (
+              <button type="button" className="subtle small" onClick={() => setMode('share')} disabled={busy}>
+                {cal.mine ? 'Share, rename, delete…' : cal.canEdit ? 'Rename, sharing…' : 'Sharing…'}
+              </button>
+            ) : null}
+          </div>
+          <div className="picker-actions">
+            <button type="button" className="subtle" onClick={() => setRows(toRows(STANDARD_HOURS))}>
+              Mon–Fri 09:00–17:00
+            </button>
+            <span style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className="subtle" onClick={props.onClose}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="primary"
+                disabled={Boolean(error)}
+                onClick={() => props.onApply(rowsToHours(rows, holidayList), zone.trim())}
+                title="Use these hours for this report only"
+              >
+                Apply
+              </button>
+            </span>
+          </div>
+        </>
+      )}
     </div>
   );
 }

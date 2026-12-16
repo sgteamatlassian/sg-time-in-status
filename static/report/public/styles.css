@@ -97,6 +97,14 @@ a:hover { text-decoration: underline; }
 .hours-pop .field { color: var(--subtle); }
 .hours-pop textarea { width: 100%; }
 button.small { min-height: 24px; font-size: 12px; padding: 0 6px; margin-top: 4px; }
+.hours-pop .field input { width: 100%; }
+.hours-head strong { white-space: nowrap; }
+.hours-head .hint { text-align: right; min-width: 0; }
+.calendar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
+.calendar-actions .hint { margin-top: 4px; }
+.calendar-save { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
+.share-embedded { display: flex; flex-direction: column; gap: 10px; }
+.share-embedded input:not([type='checkbox']) { width: 100%; }
 
 /* Presets */
 .preset-bar { padding-bottom: 12px; border-bottom: 1px solid var(--border); }

@@ -3,14 +3,35 @@ import { Access, Audience, describeAccess, PresetConfig, PresetSummary } from '.
 import { call } from './api';
 import { canonical } from './canonical';
 
-interface UserInfo {
+export interface UserInfo {
   accountId: string;
   displayName: string;
 }
 
+/** What the Share menu needs of a preset or a user calendar. */
+export interface ShareItem {
+  id: string;
+  name: string;
+  ownerId: string;
+  mine: boolean;
+  canEdit: boolean;
+  view: Access;
+  edit: Access;
+  updatedAt: number;
+}
+
+/** Changes the Share menu saves: name for editors; view and edit only when the user is the owner. */
+export interface SharePatch {
+  name: string;
+  view?: Access;
+  edit?: Access;
+  expectedUpdatedAt: number;
+}
+
 /** Closes a popup on an outside click (except on its own toggle button) or Escape. */
-function usePopupClose(ref: React.RefObject<HTMLElement>, toggleAttr: string, onClose: () => void) {
+export function usePopupClose(ref: React.RefObject<HTMLElement>, toggleAttr: string, onClose: () => void, enabled = true) {
   useEffect(() => {
+    if (!enabled) return;
     const close = (e: MouseEvent) => {
       const t = e.target as HTMLElement;
       if (ref.current && !ref.current.contains(t) && !t.closest?.(`[${toggleAttr}]`)) onClose();
@@ -22,7 +43,7 @@ function usePopupClose(ref: React.RefObject<HTMLElement>, toggleAttr: string, on
       document.removeEventListener('mousedown', close);
       document.removeEventListener('keydown', esc);
     };
-  }, [ref, toggleAttr, onClose]);
+  }, [ref, toggleAttr, onClose, enabled]);
 }
 
 /** Search people by name or email and keep a list of them. */
@@ -139,7 +160,7 @@ function AccessChooser(props: {
 }
 
 /** Status line for the owner, e.g. "Not shared", "View: Everyone · Edit: 2 people". */
-function sharingText(p: PresetSummary): string {
+export function sharingText(p: ShareItem): string {
   if (p.view.audience === 'private' && p.edit.audience === 'private') return 'Not shared';
   return `View: ${p.view.audience === 'private' ? describeAccess(p.edit) : describeAccess(p.view)} · Edit: ${p.edit.audience === 'private' ? 'only you' : describeAccess(p.edit)}`;
 }
@@ -150,17 +171,23 @@ function accessText(a: Access, names: Record<string, string>): string {
 }
 
 /** The Share menu: rename, sharing (owner only), delete (owner only). */
-function ShareMenu(props: {
-  preset: PresetSummary;
+export function ShareMenu(props: {
+  item: ShareItem;
+  /** "preset" or "calendar", used in the texts. */
+  kind: string;
+  /** Shown inside another popup (no own frame or outside-click handling). */
+  embedded?: boolean;
   names: Record<string, string>;
   onNames: (found: UserInfo[]) => void;
   onClose: () => void;
-  onSaved: (p: PresetSummary) => void;
-  onDeleted: (id: string) => void;
+  /** Saves; returns an error message or null. */
+  save: (patch: SharePatch) => Promise<string | null>;
+  /** Deletes; returns an error message or null. */
+  remove: () => Promise<string | null>;
 }) {
-  const { preset } = props;
+  const { item: preset, kind } = props;
   const ref = useRef<HTMLDivElement>(null);
-  usePopupClose(ref, 'data-share-toggle', props.onClose);
+  usePopupClose(ref, 'data-share-toggle', props.onClose, !props.embedded);
   const [name, setName] = useState(preset.name);
   const [view, setView] = useState<Access>(preset.view);
   const [edit, setEdit] = useState<Access>(preset.edit);
@@ -171,25 +198,17 @@ function ShareMenu(props: {
   const save = async () => {
     setBusy(true);
     setError(null);
-    const res = await call<{ preset: PresetSummary }>('savePreset', {
-      id: preset.id,
-      name,
-      expectedUpdatedAt: preset.updatedAt,
-      ...(preset.mine ? { view, edit } : {}),
-    });
+    const err = await props.save({ name, expectedUpdatedAt: preset.updatedAt, ...(preset.mine ? { view, edit } : {}) });
     setBusy(false);
-    if (res.error) return setError(res.error);
-    props.onSaved(res.preset);
+    if (err) return setError(err);
     props.onClose();
   };
 
   const remove = async () => {
     setBusy(true);
-    const res = await call<{ ok: true }>('deletePreset', { id: preset.id });
+    const err = await props.remove();
     setBusy(false);
-    if (res.error) return setError(res.error);
-    props.onDeleted(preset.id);
-    props.onClose();
+    if (err) return setError(err);
   };
 
   let body: ReactNode;
@@ -197,7 +216,7 @@ function ShareMenu(props: {
     body = (
       <>
         <p>
-          Delete the preset <strong>{preset.name}</strong>? Everyone it is shared with loses it too. This can't be undone.
+          Delete the {kind} <strong>{preset.name}</strong>? Everyone it is shared with loses it too. This can't be undone.
         </p>
         <div className="pop-actions">
           <span />
@@ -206,7 +225,7 @@ function ShareMenu(props: {
               Keep it
             </button>
             <button type="button" className="danger" onClick={remove} disabled={busy}>
-              Delete preset
+              Delete {kind}
             </button>
           </span>
         </div>
@@ -225,7 +244,7 @@ function ShareMenu(props: {
           <>
             <AccessChooser title="Who can view" value={view} names={props.names} onChange={setView} onNames={props.onNames} />
             <AccessChooser title="Who can edit" value={edit} names={props.names} onChange={setEdit} onNames={props.onNames} />
-            <div className="hint">People who can edit can also view. Only you can change sharing or delete this preset.</div>
+            <div className="hint">People who can edit can also view. Only you can change sharing or delete this {kind}.</div>
           </>
         ) : (
           <dl className="access-info">
@@ -235,7 +254,7 @@ function ShareMenu(props: {
             <dd>{accessText(preset.view, props.names)}</dd>
             <dt>Who can edit</dt>
             <dd>{accessText(preset.edit, props.names)}</dd>
-            <dd className="hint">Only the owner can change sharing.{preset.canEdit ? '' : ' Use "Save as" to keep your own copy.'}</dd>
+            <dd className="hint">Only the owner can change sharing.{preset.canEdit ? '' : ` Use "Save as" to keep your own copy.`}</dd>
           </dl>
         )}
         {error ? <div className="msg error">{error}</div> : null}
@@ -263,7 +282,7 @@ function ShareMenu(props: {
   }
 
   return (
-    <div className="menu-pop share-pop" ref={ref} role="dialog" aria-label={`Share ${preset.name}`}>
+    <div className={props.embedded ? 'share-embedded' : 'menu-pop share-pop'} ref={ref} role="dialog" aria-label={`Share ${preset.name}`}>
       <div className="pop-title">{preset.name}</div>
       {body}
     </div>
@@ -459,19 +478,27 @@ export function PresetBar(props: { config: PresetConfig; onApply: (c: PresetConf
           {menu === 'share' && selected ? (
             <ShareMenu
               key={selected.id + selected.updatedAt}
-              preset={selected}
+              item={selected}
+              kind="preset"
               names={names}
               onNames={addNames}
               onClose={() => setMenu(null)}
-              onSaved={(p) => {
-                upsert(p);
-                setNotice(`Saved "${p.name}".`);
+              save={async (patch) => {
+                const res = await call<{ preset: PresetSummary }>('savePreset', { id: selected.id, ...patch });
+                if (res.error) return res.error;
+                upsert(res.preset);
+                setNotice(`Saved "${res.preset.name}".`);
+                return null;
               }}
-              onDeleted={(id) => {
-                setPresets((list) => list.filter((x) => x.id !== id));
+              remove={async () => {
+                const res = await call<{ ok: true }>('deletePreset', { id: selected.id });
+                if (res.error) return res.error;
+                setPresets((list) => list.filter((x) => x.id !== selected.id));
                 setSelectedId('');
                 setBaseline(null);
+                setMenu(null);
                 setNotice('Preset deleted.');
+                return null;
               }}
             />
           ) : null}

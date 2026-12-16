@@ -6,7 +6,7 @@ import { computeIssueMetrics, MetricOptions, statusSegments } from '../core/metr
 import { findCalendar, resolveStatusSets, validateCalendar, validateSettings, withDefaults } from '../core/settings';
 import { Settings, StatusInfo, WorkCalendar } from '../core/types';
 import { countIssues, getAssetNames, getFields, getIssueInput, getStatuses, searchIssueInputs } from './jira';
-import { deletePreset, listPresets, savePreset, searchUsers } from './presets';
+import { deletePreset, deleteUserCalendar, listPresets, listUserCalendars, savePreset, saveUserCalendar, searchUsers } from './presets';
 import { getSuggestData } from './suggest';
 
 const SETTINGS_KEY = 'settings:v1';
@@ -182,7 +182,7 @@ function presetUser(context: Ctx): string | null {
   return context.moduleKey === REPORT_MODULE_KEY && context.accountId ? context.accountId : null;
 }
 
-const NOT_ALLOWED = { error: 'Presets are only available on the report page to signed-in users' };
+const NOT_ALLOWED = { error: 'Presets and own calendars are only available on the report page to signed-in users' };
 
 resolver.define('listPresets', async ({ context }) => {
   const me = presetUser(context);
@@ -215,6 +215,43 @@ resolver.define('deletePreset', async ({ payload, context }) => {
     return await deletePreset(me, payload?.id);
   } catch (e) {
     console.error('deletePreset failed', e);
+    return { error: errorMessage(e) };
+  }
+});
+
+// ---- User calendars (report page only; shared like presets) ----
+
+resolver.define('listUserCalendars', async ({ context }) => {
+  const me = presetUser(context);
+  if (!me) return NOT_ALLOWED;
+  try {
+    return await listUserCalendars(me);
+  } catch (e) {
+    console.error('listUserCalendars failed', e);
+    return { error: errorMessage(e) };
+  }
+});
+
+/** Payload: id (omit to create), name, calendar (working days, hours, holidays, timezone), view, edit, expectedUpdatedAt. */
+resolver.define('saveUserCalendar', async ({ payload, context }) => {
+  const me = presetUser(context);
+  if (!me) return NOT_ALLOWED;
+  try {
+    const { id, name, calendar, view, edit, expectedUpdatedAt } = payload ?? {};
+    return await saveUserCalendar(me, id, { name, calendar, view, edit, expectedUpdatedAt });
+  } catch (e) {
+    console.error('saveUserCalendar failed', e);
+    return { error: errorMessage(e) };
+  }
+});
+
+resolver.define('deleteUserCalendar', async ({ payload, context }) => {
+  const me = presetUser(context);
+  if (!me) return NOT_ALLOWED;
+  try {
+    return await deleteUserCalendar(me, payload?.id);
+  } catch (e) {
+    console.error('deleteUserCalendar failed', e);
     return { error: errorMessage(e) };
   }
 });

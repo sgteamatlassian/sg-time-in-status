@@ -7,11 +7,12 @@ import { PresetConfig } from '../../../src/core/presets';
 import { describeHours } from '../../../src/core/settings';
 import { buildReportTable, ReportView, StatusSelection, tableToCsv } from '../../../src/core/table';
 import { IssueMetrics, StatusInfo, WorkCalendar } from '../../../src/core/types';
+import { CalendarSummary, USER_CALENDAR_PREFIX } from '../../../src/core/user-calendars';
 import { call, download } from './api';
 import { CustomHours, HoursPopup, STANDARD_HOURS } from './HoursPopup';
 import { JqlInput, lastJqlStore } from './JqlInput';
 import { Chips, MultiPicker, PickerOption } from './MultiPicker';
-import { PresetBar } from './Presets';
+import { PresetBar, UserInfo } from './Presets';
 import { buildWorkbook } from './xlsx';
 
 const MAX_ISSUES = 5000;
@@ -67,6 +68,10 @@ function App() {
   const [setupError, setSetupError] = useState<string | null>(null);
   const [optionsLoaded, setOptionsLoaded] = useState(false);
   const [calendarsLoaded, setCalendarsLoaded] = useState(false);
+  /** Calendars users saved themselves (own and shared with this user). */
+  const [userCalendars, setUserCalendars] = useState<CalendarSummary[]>([]);
+  const [userCalendarsLoaded, setUserCalendarsLoaded] = useState(false);
+  const [calendarUsers, setCalendarUsers] = useState<Record<string, string>>({});
 
   const [jql, setJql] = useState(() => lastJqlStore.get());
   const [fieldIds, setFieldIds] = useState<string[]>([]);
@@ -111,6 +116,13 @@ function App() {
       setCalendarId(r.defaultCalendarId ?? '');
       setCalendarsLoaded(true);
     });
+    call<{ calendars: CalendarSummary[]; users: Record<string, string> }>('listUserCalendars').then((r) => {
+      if (!r.error) {
+        setUserCalendars(r.calendars);
+        setCalendarUsers(r.users);
+      }
+      setUserCalendarsLoaded(true);
+    });
   }, []);
 
   // Fields sharing a name (e.g. two "Product" Assets fields) get their id in the label.
@@ -125,17 +137,38 @@ function App() {
     [fields, labels],
   );
   const selectedCalendar = calendars.find((c) => c.id === calendarId) ?? null;
-  const hoursStart: CustomHours = customHours ?? selectedCalendar ?? STANDARD_HOURS;
-  const hoursStartName = customHours ? 'custom hours' : selectedCalendar ? selectedCalendar.name : 'Mon–Fri 09:00–17:00';
-  const calendarLabel = calendarId === CUSTOM && customHours ? `Custom hours (${describeHours(customHours)})` : null;
+  const selectedUserCalendar = calendarId.startsWith(USER_CALENDAR_PREFIX)
+    ? (userCalendars.find((c) => USER_CALENDAR_PREFIX + c.id === calendarId) ?? null)
+    : null;
+  const myCalendars = userCalendars.filter((c) => c.mine);
+  const sharedCalendars = userCalendars.filter((c) => !c.mine);
+  const ownerName = (c: CalendarSummary) => calendarUsers[c.ownerId] ?? 'someone';
+  // The popup starts from what "Count time as" shows.
+  const hoursStart: CustomHours =
+    calendarId === CUSTOM && customHours ? customHours : (selectedUserCalendar?.calendar ?? selectedCalendar ?? customHours ?? STANDARD_HOURS);
+  const hoursStartZone =
+    calendarId === CUSTOM ? customZone : (selectedUserCalendar?.calendar.timezone ?? selectedCalendar?.timezone ?? (customHours ? customZone : 'UTC'));
+  const hoursStartName =
+    calendarId === CUSTOM && customHours
+      ? 'custom hours'
+      : (selectedUserCalendar?.name ?? selectedCalendar?.name ?? (customHours ? 'custom hours' : 'Mon–Fri 09:00–17:00'));
+  const calendarLabel =
+    calendarId === CUSTOM && customHours ? `Custom hours (${describeHours(customHours)})` : selectedUserCalendar ? selectedUserCalendar.name : null;
+  const upsertCalendar = (c: CalendarSummary) =>
+    setUserCalendars((list) => [...list.filter((x) => x.id !== c.id), c].sort((a, b) => Number(b.mine) - Number(a.mine) || a.name.localeCompare(b.name)));
+  const addCalendarUsers = (found: UserInfo[]) =>
+    found.length && setCalendarUsers((n) => ({ ...n, ...Object.fromEntries(found.map((u) => [u.accountId, u.displayName])) }));
   const statusOptions: PickerOption[] = useMemo(() => statuses.map((s) => ({ value: s.id, label: s.name, tag: s.category })), [statuses]);
   const issueUrl = (key: string) => `${siteUrl}/browse/${encodeURIComponent(key)}`;
 
   /** Current settings, as stored in a preset. */
-  const presetConfig: PresetConfig = useMemo(
-    () => ({ jql, fieldIds, reportType, statusMode, statusIds, calendarId, customHours, customZone, timeZone, withTotal }),
-    [jql, fieldIds, reportType, statusMode, statusIds, calendarId, customHours, customZone, timeZone, withTotal],
-  );
+  // With an own calendar selected, the preset keeps a copy of its hours for people who can't see the calendar.
+  const presetConfig: PresetConfig = useMemo(() => {
+    const snapshot = selectedUserCalendar
+      ? (({ timezone, ...hours }) => ({ customHours: hours, customZone: timezone }))(selectedUserCalendar.calendar)
+      : { customHours, customZone };
+    return { jql, fieldIds, reportType, statusMode, statusIds, calendarId, ...snapshot, timeZone, withTotal };
+  }, [jql, fieldIds, reportType, statusMode, statusIds, calendarId, customHours, customZone, timeZone, withTotal, selectedUserCalendar]);
 
   /** Loads a preset; fields, statuses and calendars that no longer exist are dropped. */
   const applyPreset = (c: PresetConfig) => {
@@ -148,8 +181,15 @@ function App() {
     setStatusIds(c.statusIds.filter((id) => statusSet.has(id)));
     setCustomHours(c.customHours);
     setCustomZone(c.customZone || 'UTC');
-    const calendarOk = c.calendarId === '' || (c.calendarId === CUSTOM ? Boolean(c.customHours) : calendars.some((k) => k.id === c.calendarId));
-    setCalendarId(calendarOk ? c.calendarId : '');
+    if (c.calendarId.startsWith(USER_CALENDAR_PREFIX)) {
+      // An own calendar: use it if this user can see it, otherwise the copy of its hours stored in the preset.
+      const visible = userCalendars.some((k) => USER_CALENDAR_PREFIX + k.id === c.calendarId);
+      if (visible) setCustomHours(null);
+      setCalendarId(visible ? c.calendarId : c.customHours ? CUSTOM : '');
+    } else {
+      const calendarOk = c.calendarId === '' || (c.calendarId === CUSTOM ? Boolean(c.customHours) : calendars.some((k) => k.id === c.calendarId));
+      setCalendarId(calendarOk ? c.calendarId : '');
+    }
     setTimeZone(c.timeZone);
     setWithTotal(c.withTotal);
     setHoursOpen(false);
@@ -157,6 +197,10 @@ function App() {
 
   const start = async () => {
     if (!jql.trim() || running) return;
+    if (calendarId.startsWith(USER_CALENDAR_PREFIX) && !selectedUserCalendar) {
+      setError('The chosen calendar was deleted or is no longer shared with you. Choose another one under "Count time as".');
+      return;
+    }
     lastJqlStore.set(jql);
     const id = ++runId.current;
     const snapshot: RunInfo = { jql, fieldIds: [...fieldIds], calendarName: '', timeZone: '' };
@@ -174,11 +218,13 @@ function App() {
     do {
       const res: PageResponse & { error?: string } = await call<PageResponse>('getReportPage', {
         jql,
-        calendarId: calendarId === CUSTOM ? '' : calendarId,
+        calendarId: calendarId === CUSTOM || selectedUserCalendar ? '' : calendarId,
         customCalendar:
           calendarId === CUSTOM && customHours
             ? { ...customHours, timezone: timeZone || customZone }
-            : undefined,
+            : selectedUserCalendar
+              ? { ...selectedUserCalendar.calendar, timezone: timeZone || selectedUserCalendar.calendar.timezone }
+              : undefined,
         timeZone: timeZone || undefined,
         fieldIds: snapshot.fieldIds,
         nextPageToken: token,
@@ -280,7 +326,7 @@ function App() {
     <div>
       {setupError ? <div className="msg error">Could not load fields and statuses: {setupError}</div> : null}
 
-      <PresetBar config={presetConfig} onApply={applyPreset} ready={optionsLoaded && calendarsLoaded} />
+      <PresetBar config={presetConfig} onApply={applyPreset} ready={optionsLoaded && calendarsLoaded && userCalendarsLoaded} />
 
       <div className="toolbar">
         <div className="searchbar">
@@ -334,14 +380,45 @@ function App() {
           <div style={{ display: 'flex', gap: 4 }}>
             <select value={calendarId} onChange={(e) => setCalendarId(e.target.value)} aria-label="Count time as">
               <option value="">Calendar time (24/7)</option>
-              {calendars.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
+              {calendars.length ? (
+                <optgroup label="Calendars">
+                  {calendars.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
+              {myCalendars.length ? (
+                <optgroup label="My calendars">
+                  {myCalendars.map((c) => (
+                    <option key={c.id} value={USER_CALENDAR_PREFIX + c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
+              {sharedCalendars.length ? (
+                <optgroup label="Shared with me">
+                  {sharedCalendars.map((c) => (
+                    <option key={c.id} value={USER_CALENDAR_PREFIX + c.id}>
+                      {`${c.name} (${ownerName(c)})`}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
+              {calendarId.startsWith(USER_CALENDAR_PREFIX) && !selectedUserCalendar ? (
+                <option value={calendarId}>{userCalendarsLoaded ? 'Calendar no longer available' : 'Loading…'}</option>
+              ) : null}
               {customHours ? <option value={CUSTOM}>{`Custom: ${describeHours(customHours)}`}</option> : null}
             </select>
-            <button type="button" data-hours-toggle onClick={() => setHoursOpen(!hoursOpen)} title="Set working days and hours for this report" aria-expanded={hoursOpen}>
+            <button
+              type="button"
+              data-hours-toggle
+              onClick={() => setHoursOpen(!hoursOpen)}
+              title="Set working days and hours, or save and share them as your own calendar"
+              aria-expanded={hoursOpen}
+            >
               Hours…
             </button>
           </div>
@@ -349,11 +426,29 @@ function App() {
             <HoursPopup
               start={hoursStart}
               startName={hoursStartName}
-              timeZone={timeZone || (calendarId === CUSTOM ? customZone : selectedCalendar?.timezone) || 'UTC'}
+              startZone={hoursStartZone}
+              reportZone={timeZone}
+              calendar={selectedUserCalendar}
+              names={calendarUsers}
+              onNames={addCalendarUsers}
               onClose={() => setHoursOpen(false)}
-              onApply={(h) => {
-                if (calendarId !== CUSTOM) setCustomZone(selectedCalendar?.timezone ?? 'UTC');
+              onApply={(h, zone) => {
+                setCustomZone(zone);
                 setCustomHours(h);
+                setCalendarId(CUSTOM);
+                setHoursOpen(false);
+              }}
+              onSaved={(c) => {
+                upsertCalendar(c);
+                setCalendarId(USER_CALENDAR_PREFIX + c.id);
+                setHoursOpen(false);
+              }}
+              onDeleted={(c) => {
+                // Keep the hours for this report, as custom hours.
+                const { timezone, ...hours } = c.calendar;
+                setUserCalendars((list) => list.filter((x) => x.id !== c.id));
+                setCustomHours(hours);
+                setCustomZone(timezone);
                 setCalendarId(CUSTOM);
                 setHoursOpen(false);
               }}

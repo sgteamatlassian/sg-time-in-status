@@ -3,7 +3,7 @@ import { fieldLabels } from '../src/core/fields';
 import { describeHours, validateCalendar } from '../src/core/settings';
 import { orderStatusColumns } from '../src/core/table';
 import { WorkCalendar } from '../src/core/types';
-import { rowsToHours } from '../static/report/src/HoursPopup';
+import { rowsToHours } from '../static/report/src/hours';
 import { H } from './helpers';
 
 const utc = (s: string) => Date.parse(s);
