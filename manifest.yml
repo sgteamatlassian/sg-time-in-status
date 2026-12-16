@@ -6,7 +6,7 @@ modules:
         function: resolver
       render: native
       title: Time in status
-      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+      icon: resource:icons;time-in-status.svg
   # Custom UI (static/report): needed for xlsx/CSV downloads. Build with `npm run build:ui` before `forge deploy`.
   jira:globalPage:
     - key: tis-report
@@ -14,6 +14,7 @@ modules:
       resolver:
         function: resolver
       title: Time in status report
+      icon: resource:icons;time-in-status.svg
   jira:adminPage:
     - key: tis-admin
       resource: admin
@@ -31,6 +32,8 @@ resources:
     path: static/report/build
   - key: admin
     path: src/frontend/admin.tsx
+  - key: icons
+    path: static/icons
 permissions:
   scopes:
     - read:jira-work # JQL search, fields, changelogs, statuses

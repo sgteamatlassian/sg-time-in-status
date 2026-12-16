@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <title>SG Time in Status</title>
+  <rect width="128" height="128" rx="26" fill="#0c66e4"/>
+  <!-- status lanes: time spent per status -->
+  <rect x="22" y="30" width="56" height="13" rx="6.5" fill="#fff"/>
+  <rect x="22" y="52" width="38" height="13" rx="6.5" fill="#fff" opacity="0.75"/>
+  <rect x="22" y="74" width="24" height="13" rx="6.5" fill="#fff" opacity="0.5"/>
+  <!-- clock, cut out from the lanes by a blue ring -->
+  <circle cx="84" cy="82" r="29" fill="#0c66e4"/>
+  <circle cx="84" cy="82" r="23" fill="#fff"/>
+  <path fill="none" stroke="#0c66e4" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" d="M84 68v14l9 7"/>
+</svg>
